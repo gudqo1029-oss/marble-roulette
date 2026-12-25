@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>마블 룰렛 - 커스텀</title>
+<style>
+:root{color-scheme:dark;--bg:#101522;--panel:#1b2435;--line:#34445e;--accent:#79d7ff;--gold:#ffd36b}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#26344d,#101522 65%);color:#f4f7fb;font-family:system-ui,-apple-system,"Apple SD Gothic Neo",sans-serif}
+main{max-width:1000px;margin:auto;padding:22px 16px 36px}.top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+h1{font-size:clamp(22px,4vw,34px);margin:0}.tag{font-size:12px;color:#b9c7da;border:1px solid var(--line);padding:6px 10px;border-radius:99px}
+.layout{display:grid;grid-template-columns:300px 1fr;gap:16px;margin-top:18px}
+.panel{background:#1b2435d9;border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 14px 36px #0003}
+label{display:block;font-weight:700;font-size:14px;margin:0 0 8px}textarea,select,input{width:100%;background:#0f1725;color:#f4f7fb;border:1px solid #40516b;border-radius:9px;padding:11px;font:inherit}
+textarea{min-height:210px;resize:vertical;line-height:1.5}select{margin-bottom:14px}
+.help{color:#aebbd0;font-size:12px;line-height:1.5;margin:8px 0 16px}
+button{border:0;border-radius:10px;padding:12px 16px;font-weight:800;font-size:15px;cursor:pointer}
+.primary{background:linear-gradient(135deg,#79d7ff,#4e9fff);color:#081522;width:100%}
+.secondary{background:#2a3850;color:#eaf2ff;border:1px solid #465a78}
+button:disabled{opacity:.45;cursor:not-allowed}
+.stage{padding:10px;overflow:hidden}.stage-head{display:flex;justify-content:space-between;align-items:center;padding:6px 8px 12px;color:#b9c7da;font-size:13px}
+canvas{width:100%;height:auto;display:block;border-radius:12px;background:linear-gradient(#111b2c,#17243a);border:1px solid #34445e}
+.result{text-align:center;min-height:82px;padding:12px 8px 4px}.result small{color:#aebbd0}.winner{font-size:clamp(24px,5vw,38px);font-weight:900;color:var(--gold);margin-top:5px;text-shadow:0 2px 18px #ffd36b55}
+.actions{display:flex;gap:8px;margin-top:12px}.actions button{flex:1}
+@media(max-width:720px){.layout{grid-template-columns:1fr}.stage{order:-1}}
+</style>
+</head>
+<body>
+<main>
+ <div class="top"><h1>🔵 Marble Roulette</h1><span class="tag">개인 설정형 마블 추첨기</span></div>
+ <div class="layout">
+  <section class="panel">
+   <label for="names">참가자 이름 (한 줄에 한 명)</label>
+   <textarea id="names">나
+친구 1
+친구 2
+친구 3
+친구 4</textarea>
+   <p class="help">참가자를 입력한 뒤 아래에서 최종 당첨자를 지정하세요. 구슬의 이동은 애니메이션으로 진행되며, 결과는 지정한 이름으로 표시됩니다.</p>
+   <label for="fixed">최종 당첨자 지정</label>
+   <select id="fixed"></select>
+   <button class="primary" id="start">구슬 출발!</button>
+   <div class="actions"><button class="secondary" id="shuffle">참가자 섞기</button><button class="secondary" id="reset">초기화</button></div>
+  </section>
+  <section class="panel stage">
+   <div class="stage-head"><span>MARBLE COURSE</span><span id="status">출발 준비 완료</span></div>
+   <canvas id="board" width="760" height="520"></canvas>
+   <div class="result"><small>THE WINNER IS</small><div class="winner" id="winner">아직 결정되지 않았어요</div></div>
+  </section>
+ </div>
+</main>
+<script>
+const $=s=>document.querySelector(s), canvas=$('#board'),ctx=canvas.getContext('2d');
+let names=[],balls=[],running=false,raf=0;
+function readNames(){return $('#names').value.split(/\n|,/).map(x=>x.trim()).filter(Boolean)}
+function refresh(){names=readNames();const sel=$('#fixed');sel.innerHTML='';names.forEach(n=>{let o=document.createElement('option');o.value=n;o.textContent=n;sel.append(o)});$('#start').disabled=!names.length;draw()}
+function draw(){
+ const w=canvas.width,h=canvas.height;ctx.clearRect(0,0,w,h);
+ // outer frame
+ ctx.strokeStyle='#49617f';ctx.lineWidth=5;ctx.strokeRect(12,12,w-24,h-24);
+ // pegs
+ for(let y=68,row=0;y<390;y+=46,row++){for(let x=42+(row%2)*23;x<w-35;x+=46){ctx.beginPath();ctx.arc(x,y,4,0,Math.PI*2);ctx.fillStyle='#a9c5e8';ctx.fill()}}
+ // lanes and funnels
+ const laneW=(w-70)/Math.max(names.length,1);
+ names.forEach((n,i)=>{let x=35+i*laneW;ctx.fillStyle='#223650';ctx.fillRect(x+3,430,laneW-6,66);ctx.strokeStyle='#526c8d';ctx.strokeRect(x+3,430,laneW-6,66);ctx.fillStyle='#dce9fb';ctx.font='bold 13px system-ui';ctx.textAlign='center';ctx.fillText(n.length>10?n.slice(0,9)+'…':n,x+laneW/2,470)});
+ // funnel rails
+ ctx.strokeStyle='#7c9bbc';ctx.lineWidth=7;ctx.beginPath();ctx.moveTo(70,385);ctx.lineTo(180,420);ctx.moveTo(w-70,385);ctx.lineTo(w-180,420);ctx.stroke();
+ balls.forEach(b=>{ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI*2);ctx.fillStyle=b.color;ctx.shadowColor=b.color;ctx.shadowBlur=12;ctx.fill();ctx.shadowBlur=0;ctx.strokeStyle='#fff9';ctx.lineWidth=1.5;ctx.stroke()});
+}
+function start(){
+ if(running||!names.length)return;
+ const target=$('#fixed').value; if(!target)return;
+ running=true;$('#winner').textContent='';$('#status').textContent='구슬 이동 중…';$('#start').disabled=true;
+ balls=names.map((n,i)=>({name:n,x:canvas.width/2+(i-(names.length-1)/2)*10,y:28-i*5,vx:(Math.random()-.5)*2,vy:1.5,r:7,color:['#ff7777','#ffd36b','#77d6ff','#a8ef9b','#d5a0ff'][i%5]}));
+ const t0=performance.now(),duration=5200;
+ function frame(now){let p=Math.min(1,(now-t0)/duration);
+ balls.forEach((b,i)=>{
+  if(p<.78){b.vy+=.12;b.x+=b.vx+Math.sin(now/190+i*2)*1.1;b.y+=b.vy;b.vx+=(Math.random()-.5)*.35;if(b.x<25||b.x>canvas.width-25)b.vx*=-.8;if(b.y>395){b.y=395;b.vy*=-.45}}
+  else {const idx=names.indexOf(target),lane=(canvas.width-70)/names.length;const tx=35+idx*lane+lane/2;b.x+=(tx-b.x)*.09;b.y+=(455-b.y)*.09}
+ });
+ draw();
+ if(p<1){raf=requestAnimationFrame(frame)}else{running=false;balls=[];draw();$('#winner').textContent=target;$('#status').textContent='추첨 완료';$('#start').disabled=false}
+ }
+ raf=requestAnimationFrame(frame)
+}
+$('#names').addEventListener('input',refresh);$('#start').addEventListener('click',start);
+$('#shuffle').addEventListener('click',()=>{let a=readNames();for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}$('#names').value=a.join('\n');refresh()});
+$('#reset').addEventListener('click',()=>{cancelAnimationFrame(raf);running=false;balls=[];$('#winner').textContent='아직 결정되지 않았어요';$('#status').textContent='출발 준비 완료';$('#start').disabled=!names.length;draw()});
+refresh();
+</script>
+</body></html>
